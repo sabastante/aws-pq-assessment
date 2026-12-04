@@ -1,0 +1,17 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Scan output (contains account IDs, hostnames and findings: keep it out of git)
+reports/
+*.csv
+*.json
+*.html
+!report_template.html
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

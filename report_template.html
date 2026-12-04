@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AWS post-quantum assessment</title>
+<style>
+:root {
+  --bg: #f7f7f8; --panel: #ffffff; --text: #1d1f23; --muted: #6b7079; --line: #e3e5e8; --accent: #2563eb;
+  --CRITICAL: #b42318; --HIGH: #e5484d; --MEDIUM: #d97706; --UNKNOWN: #8e4ec6; --LOW: #0e7c86; --OK: #18794e; --NA: #8b8d98;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111214; --panel: #1a1b1e; --text: #e8e9eb; --muted: #9a9ea6; --line: #2c2e33; --accent: #6c9dff;
+          --CRITICAL: #ff6b5f; --HIGH: #ff8a8e; --MEDIUM: #f5b14c; --UNKNOWN: #c29bf0; --LOW: #4fc3cc; --OK: #4cc38a; --NA: #8b8d98; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+header { padding: 24px 28px 8px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 0; }
+.muted { color: var(--muted); }
+main { padding: 0 28px 40px; }
+.tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 8px;
+        padding: 10px 14px; min-width: 112px; cursor: pointer; user-select: none; text-align: left; color: var(--text); font: inherit; }
+.tile .n { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tile .l { font-size: 12px; color: var(--c); font-weight: 600; letter-spacing: .03em; }
+.tile.on { background: color-mix(in srgb, var(--c) 12%, var(--panel)); }
+.tile.dim { opacity: .45; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; }
+details.section > summary { padding: 12px 16px; cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; }
+details.section > summary::before { content: "▸"; color: var(--muted); }
+details.section[open] > summary::before { content: "▾"; }
+details.section > div { padding: 0 16px 14px; overflow-x: auto; }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 5; border-radius: 10px 10px 0 0; }
+input[type=search] { flex: 1 1 260px; min-width: 200px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+button, select { font: inherit; padding: 6px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.facet { position: relative; }
+.facet > summary { list-style: none; padding: 6px 11px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.facet > summary::after { content: " ▾"; color: var(--muted); }
+.facet.active > summary { border-color: var(--accent); color: var(--accent); }
+.facet .opts { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+               box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 8px; min-width: 240px; max-height: 360px; overflow: auto; }
+.facet label { display: flex; gap: 8px; align-items: center; padding: 3px 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.facet label:hover { background: var(--bg); }
+.facet label .c { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; padding-left: 12px; }
+.facet label.zero { opacity: .45; }
+.opt-actions { display: flex; gap: 6px; margin-bottom: 6px; }
+.opt-actions button { padding: 2px 8px; font-size: 12px; }
+.spacer { flex: 1; }
+.count { color: var(--muted); font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+#findings th { cursor: pointer; position: sticky; top: 57px; background: var(--panel); z-index: 4; }
+#findings th.sorted { color: var(--text); }
+#findings td { font-size: 13px; }
+#findings td.c-endpoint, #findings td.c-resource, #findings td.c-policy, #findings td.c-notes { word-break: break-word; }
+#findings td.c-endpoint { max-width: 300px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+#findings td.c-policy { max-width: 260px; }
+#findings td.c-notes { max-width: 320px; color: var(--muted); }
+#findings td.c-account_name, #findings td.c-region { white-space: nowrap; }
+.acct-id { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#findings tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, var(--panel)); }
+.badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 650; letter-spacing: .02em;
+         color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); white-space: nowrap; }
+.r-CRITICAL { --c: var(--CRITICAL); } .r-HIGH { --c: var(--HIGH); } .r-MEDIUM { --c: var(--MEDIUM); } .r-UNKNOWN { --c: var(--UNKNOWN); }
+.r-LOW { --c: var(--LOW); } .r-OK { --c: var(--OK); } .r-NA { --c: var(--NA); }
+.pq-yes { color: var(--OK); font-weight: 600; } .pq-no { color: var(--HIGH); font-weight: 600; } .pq-unknown { color: var(--UNKNOWN); }
+.exp-public { font-weight: 600; }
+.pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 10px 16px; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.acct-link { color: var(--accent); cursor: pointer; text-decoration: none; }
+.acct-link:hover { text-decoration: underline; }
+.zero-n { color: var(--muted); opacity: .5; }
+.legend dt { font-weight: 600; margin-top: 6px; }
+.legend dd { margin: 0 0 0 0; color: var(--muted); }
+.err { color: var(--HIGH); }
+.empty { padding: 40px; text-align: center; color: var(--muted); }
+.views { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 10px 16px 0; }
+.views button { border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.views button:disabled { opacity: .4; cursor: default; }
+.views button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+a.src { color: var(--accent); text-decoration: none; }
+a.src:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AWS post-quantum cryptography assessment</h1>
+  <div class="muted" id="meta"></div>
+</header>
+<main>
+  <div class="tiles" id="tiles"></div>
+
+  <div class="panel">
+    <details class="section" id="accounts-section">
+      <summary><h2>Accounts</h2><span class="muted" id="accounts-sub"></span></summary>
+      <div><table id="accounts"></table></div>
+    </details>
+  </div>
+
+  <div class="panel">
+    <div class="views" id="views"><span class="muted">Quick views:</span></div>
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Search any field… (all words must match)">
+      <div id="facets" style="display:contents"></div>
+      <button id="reset">Reset filters</button>
+      <span class="spacer"></span>
+      <span class="count" id="count"></span>
+      <button class="primary" id="exp-csv">Export CSV</button>
+      <button class="primary" id="exp-json">Export JSON</button>
+    </div>
+    <table id="findings"><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table>
+    <div class="empty" id="empty" hidden>No findings match these filters.</div>
+    <div class="pager">
+      <label class="muted">Rows per page
+        <select id="size"><option>50</option><option selected>100</option><option>250</option><option value="0">All</option></select>
+      </label>
+      <button id="prev">‹ Prev</button><span class="count" id="pageinfo"></span><button id="next">Next ›</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <details class="section">
+      <summary><h2>How risk is rated</h2></summary>
+      <div><dl class="legend" id="legend"></dl></div>
+    </details>
+  </div>
+  <div class="panel" id="errors-panel" hidden>
+    <details class="section">
+      <summary><h2>Scan errors</h2><span class="muted" id="errors-sub"></span></summary>
+      <div><table id="errors"></table></div>
+    </details>
+  </div>
+</main>
+
+<script type="application/json" id="pq-data">__DATA__</script>
+<script>
+(() => {
+  const D = JSON.parse(document.getElementById("pq-data").textContent);
+  const RISKS = D.meta.risks;
+  const rows = D.findings.map((r, i) => ({ ...r, _i: i, _r: RISKS.indexOf(r.risk), _t: Object.values(r).join(" ").toLowerCase() }));
+  const FACETS = [["source", "Source"], ["risk", "Risk"], ["account_name", "Account / repo"], ["service", "Service"],
+                  ["exposure", "Exposure"], ["pq", "PQ"], ["min_tls", "Min TLS"], ["region", "Region"]];
+  const VIEWS = [
+    ["PQ enabled", { pq: ["yes"] }, "Everything that negotiates (or is set up to use) post-quantum key exchange"],
+    ["PQ only (TLS 1.3)", { pq: ["yes"], min_tls: ["TLSv1.3"] }, "Post-quantum with no classical fallback: TLS 1.3 minimum"],
+    ["PQ with TLS 1.2 fallback", { pq: ["yes"], min_tls: ["TLSv1.2"] }, "Post-quantum for modern clients, classical for TLS 1.2 clients"],
+    ["No PQ", { pq: ["no"] }, "Confirmed not post-quantum"],
+    ["Public without PQ", { exposure: ["public"], pq: ["no"] }, "Internet-facing endpoints that do not negotiate post-quantum"],
+    ["Repo blockers", { source: ["github"], risk: ["CRITICAL", "HIGH", "MEDIUM"] }, "Repository findings that block or lack post-quantum"],
+  ];
+  const COLS = [["risk", "Risk"], ["account_name", "Account"], ["region", "Region"], ["service", "Service"], ["resource", "Resource"],
+                ["endpoint", "Endpoint"], ["exposure", "Exposure"], ["pq", "PQ"], ["negotiated", "Negotiated"], ["min_tls", "Min TLS"],
+                ["policy", "Policy / algorithm"], ["notes", "Notes"]];
+  const st = { q: [], sel: Object.fromEntries(FACETS.map(([f]) => [f, new Set()])), sort: "risk", dir: 1, page: 0, size: 100, view: null };
+  let current = [];
+
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const cls = (v) => String(v).replace(/[^A-Za-z]/g, "");
+  const badge = (v) => `<span class="badge r-${cls(v)}">${esc(v)}</span>`;
+
+  function match(r, skip) {
+    for (const w of st.q) if (!r._t.includes(w)) return false;
+    for (const [f] of FACETS) {
+      if (f === skip) continue;
+      const s = st.sel[f];
+      if (s.size && !s.has(r[f])) return false;
+    }
+    return true;
+  }
+
+  function sortList(list) {
+    const k = st.sort, d = st.dir;
+    return list.sort((a, b) => {
+      const x = k === "risk" ? a._r : String(a[k] ?? "").toLowerCase();
+      const y = k === "risk" ? b._r : String(b[k] ?? "").toLowerCase();
+      if (x < y) return -d;
+      if (x > y) return d;
+      return (a._r - b._r) || (a._i - b._i);
+    });
+  }
+
+  // ---- header / meta
+  const m = D.meta;
+  $("#meta").textContent = `Generated ${new Date(m.generated_at).toLocaleString()} · ${m.scope || D.accounts.length + " accounts"} · ` +
+    `${rows.length.toLocaleString()} items · regions: ${m.regions} · live probing: ${m.probing}`;
+  $("#legend").innerHTML = m.legend.map(([r, t]) => `<dt>${badge(r)}</dt><dd>${esc(t)}</dd>`).join("") +
+    (m.repo_legend ? `<dt style="margin-top:14px">Repository findings (static analysis)</dt>` +
+      m.repo_legend.map(([r, t]) => `<dt>${badge(r)}</dt><dd>${esc(t)}</dd>`).join("") : "");
+
+  // ---- facets
+  function buildFacets() {
+    const box = $("#facets");
+    for (const [f, label] of FACETS) {
+      const vals = [...new Set(rows.map((r) => r[f]))].sort(f === "risk"
+        ? (a, b) => RISKS.indexOf(a) - RISKS.indexOf(b)
+        : (a, b) => String(a).localeCompare(String(b)));
+      const d = document.createElement("details");
+      d.className = "facet";
+      d.dataset.f = f;
+      d.innerHTML = `<summary>${label} <span class="sel"></span></summary><div class="opts">
+        <div class="opt-actions"><button data-a="all">Select all</button><button data-a="none">Clear</button></div>
+        ${vals.map((v) => `<label><input type="checkbox" value="${esc(v)}"><span>${f === "risk" ? badge(v) : esc(v || "—")}</span><span class="c"></span></label>`).join("")}
+      </div>`;
+      d.addEventListener("change", (e) => {
+        const s = st.sel[f];
+        e.target.checked ? s.add(e.target.value) : s.delete(e.target.value);
+        st.page = 0; st.view = null; render();
+      });
+      d.querySelector(".opt-actions").addEventListener("click", (e) => {
+        const a = e.target.dataset.a;
+        if (!a) return;
+        d.querySelectorAll("input").forEach((i) => { i.checked = a === "all"; a === "all" ? st.sel[f].add(i.value) : st.sel[f].delete(i.value); });
+        st.page = 0; st.view = null; render();
+      });
+      d.addEventListener("toggle", () => {
+        if (d.open) document.querySelectorAll(".facet[open]").forEach((o) => { if (o !== d) o.open = false; });
+      });
+      box.appendChild(d);
+    }
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".facet")) document.querySelectorAll(".facet[open]").forEach((o) => (o.open = false));
+    });
+  }
+
+  function syncChecks(f) {
+    document.querySelectorAll(`.facet[data-f="${f}"] input`).forEach((i) => (i.checked = st.sel[f].has(i.value)));
+  }
+  function setFacet(f, values) {
+    st.sel[f] = new Set(values);
+    syncChecks(f);
+    st.page = 0; st.view = null; render();
+  }
+
+  // ---- quick views: preset filter combinations (search text is kept)
+  function buildViews() {
+    const box = $("#views");
+    for (const [name, sel, help] of VIEWS) {
+      const usable = Object.entries(sel).every(([f, vals]) => rows.some((r) => vals.includes(r[f])));
+      const b = document.createElement("button");
+      b.textContent = name; b.title = usable ? help : `${help} (nothing in this report matches)`; b.dataset.v = name;
+      b.disabled = !usable;
+      b.addEventListener("click", () => {
+        if (st.view === name) { $("#reset").click(); return; }
+        for (const [f] of FACETS) { st.sel[f] = new Set(sel[f] || []); syncChecks(f); }
+        st.view = name; st.page = 0; render();
+      });
+      box.appendChild(b);
+    }
+  }
+
+  function updateFacets() {
+    for (const [f] of FACETS) {
+      const counts = {};
+      for (const r of rows) if (match(r, f)) counts[r[f]] = (counts[r[f]] || 0) + 1;
+      const d = document.querySelector(`.facet[data-f="${f}"]`);
+      d.querySelectorAll("label").forEach((l) => {
+        const n = counts[l.querySelector("input").value] || 0;
+        l.querySelector(".c").textContent = n.toLocaleString();
+        l.classList.toggle("zero", !n);
+      });
+      const n = st.sel[f].size;
+      d.querySelector(".sel").textContent = n ? `(${n})` : "";
+      d.classList.toggle("active", n > 0);
+    }
+  }
+
+  // ---- risk tiles
+  function renderTiles() {
+    const counts = {};
+    for (const r of rows) if (match(r, "risk")) counts[r.risk] = (counts[r.risk] || 0) + 1;
+    const sel = st.sel.risk;
+    $("#tiles").innerHTML = RISKS.map((r) =>
+      `<button class="tile r-${cls(r)} ${sel.has(r) ? "on" : sel.size ? "dim" : ""}" data-r="${r}" title="Click to filter, ⌘/Ctrl-click to add">
+         <div class="l">${esc(r)}</div><div class="n">${(counts[r] || 0).toLocaleString()}</div></button>`).join("");
+  }
+  $("#tiles").addEventListener("click", (e) => {
+    const t = e.target.closest(".tile");
+    if (!t) return;
+    const r = t.dataset.r, s = new Set(st.sel.risk);
+    if (e.metaKey || e.ctrlKey) s.has(r) ? s.delete(r) : s.add(r);
+    else if (s.size === 1 && s.has(r)) s.clear();
+    else { s.clear(); s.add(r); }
+    setFacet("risk", s);
+  });
+
+  // ---- accounts summary (unfiltered)
+  function renderAccounts() {
+    const by = {};
+    for (const r of rows) {
+      const a = (by[r.account_id + "|" + r.account_name] ??= { counts: {}, transit: 0, pq: 0 });
+      a.counts[r.risk] = (a.counts[r.risk] || 0) + 1;
+      if (!["key spec", "static"].includes(r.pq_evidence)) { a.transit++; if (r.pq === "yes") a.pq++; }
+    }
+    const head = `<tr><th>Account / repo</th><th>ID / org</th><th>Source</th><th>Role</th><th class="num">Items</th>${RISKS.map((r) => `<th class="num">${badge(r)}</th>`).join("")}<th class="num">PQ in transit</th><th>Scan errors</th></tr>`;
+    const body = D.accounts.map((a) => {
+      const s = by[a.id + "|" + a.name] || { counts: {}, transit: 0, pq: 0 };
+      const total = Object.values(s.counts).reduce((x, y) => x + y, 0);
+      const cells = RISKS.map((r) => { const n = s.counts[r] || 0; return `<td class="num ${n ? "" : "zero-n"}">${n}</td>`; }).join("");
+      const errs = a.fatal ? `<span class="err">${esc(a.fatal)}</span>` : a.errors.length ? `${a.errors.length}` : "";
+      return `<tr><td><a class="acct-link" data-a="${esc(a.name)}">${esc(a.name)}</a></td><td class="muted">${esc(a.id)}</td><td class="muted">${esc(a.source || "aws")}</td><td class="muted">${esc(a.role)}</td>
+        <td class="num">${total}</td>${cells}<td class="num">${s.transit ? `${s.pq}/${s.transit}` : "–"}</td><td>${errs}</td></tr>`;
+    }).join("");
+    $("#accounts").innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
+    const failed = D.accounts.filter((a) => a.fatal).length;
+    $("#accounts-sub").textContent = `${D.accounts.length} accounts/repos scanned${failed ? `, ${failed} failed` : ""} · click a name to filter`;
+    $("#accounts").addEventListener("click", (e) => {
+      const l = e.target.closest(".acct-link");
+      if (l) { setFacet("account_name", [l.dataset.a]); $("#findings").scrollIntoView({ behavior: "smooth" }); }
+    });
+  }
+
+  function renderErrors() {
+    const errs = D.accounts.flatMap((a) => (a.fatal ? [a.fatal] : []).concat(a.errors).map((e) => [a.name, e]));
+    if (!errs.length) return;
+    $("#errors-panel").hidden = false;
+    $("#errors-sub").textContent = `${errs.length} — these areas were not fully assessed`;
+    $("#errors").innerHTML = "<tr><th>Account</th><th>Error</th></tr>" + errs.map(([a, e]) => `<tr><td>${esc(a)}</td><td>${esc(e)}</td></tr>`).join("");
+  }
+
+  // ---- findings table
+  function cell(r, k) {
+    if (k === "risk") return badge(r.risk);
+    if (k === "pq") {
+      const ev = r.pq_evidence && r.pq_evidence !== "-" ? ` <span class="muted">${esc(r.pq_evidence)}</span>` : "";
+      return `<span class="pq-${cls(r.pq)}">${esc(r.pq)}</span>${ev}`;
+    }
+    if (k === "exposure") return `<span class="exp-${cls(r.exposure)}">${esc(r.exposure)}</span>`;
+    if (k === "account_name") return `${esc(r.account_name)}<div class="acct-id">${esc(r.account_id)}</div>`;
+    if (k === "resource" && r.url) return `<a class="src" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.resource)}</a>`;
+    return esc(r[k]);
+  }
+
+  $("#thead").innerHTML = COLS.map(([k, l]) => `<th data-k="${k}">${l}<span class="arrow"></span></th>`).join("");
+  $("#thead").addEventListener("click", (e) => {
+    const th = e.target.closest("th");
+    if (!th) return;
+    const k = th.dataset.k;
+    st.dir = st.sort === k ? -st.dir : 1;
+    st.sort = k; render();
+  });
+
+  function render() {
+    current = sortList(rows.filter((r) => match(r)));
+    updateFacets(); renderTiles();
+    const size = st.size || current.length || 1;
+    const pages = Math.max(1, Math.ceil(current.length / size));
+    st.page = Math.min(st.page, pages - 1);
+    const slice = current.slice(st.page * size, (st.page + 1) * size);
+    $("#tbody").innerHTML = slice.map((r) => `<tr>${COLS.map(([k]) => `<td class="c-${k}">${cell(r, k)}</td>`).join("")}</tr>`).join("");
+    $("#empty").hidden = current.length > 0;
+    document.querySelectorAll("#views button").forEach((b) => b.classList.toggle("on", b.dataset.v === st.view));
+    $("#count").textContent = `${current.length.toLocaleString()} of ${rows.length.toLocaleString()} items`;
+    $("#pageinfo").textContent = `Page ${st.page + 1} of ${pages}`;
+    $("#prev").disabled = st.page === 0;
+    $("#next").disabled = st.page >= pages - 1;
+    document.querySelectorAll("#thead th").forEach((th) => {
+      const on = th.dataset.k === st.sort;
+      th.classList.toggle("sorted", on);
+      th.querySelector(".arrow").textContent = on ? (st.dir > 0 ? " ▲" : " ▼") : "";
+    });
+  }
+
+  let t;
+  $("#q").addEventListener("input", (e) => {
+    clearTimeout(t);
+    t = setTimeout(() => { st.q = e.target.value.toLowerCase().split(/\s+/).filter(Boolean); st.page = 0; render(); }, 150);
+  });
+  $("#reset").addEventListener("click", () => {
+    $("#q").value = ""; st.q = [];
+    for (const [f] of FACETS) st.sel[f].clear();
+    document.querySelectorAll(".facet input").forEach((i) => (i.checked = false));
+    st.page = 0; st.view = null; render();
+  });
+  $("#size").addEventListener("change", (e) => { st.size = +e.target.value; st.page = 0; render(); });
+  $("#prev").addEventListener("click", () => { st.page--; render(); });
+  $("#next").addEventListener("click", () => { st.page++; render(); });
+
+  // ---- export (exactly the filtered + sorted rows)
+  function download(name, type, text) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  function exported() { return current.map((r) => Object.fromEntries(m.fields.map((f) => [f, r[f] ?? ""]))); }
+  const stamp = m.generated_at.slice(0, 10);
+  $("#exp-json").addEventListener("click", () =>
+    download(`pq-assessment-${stamp}-${current.length}-items.json`, "application/json", JSON.stringify(exported(), null, 2)));
+  $("#exp-csv").addEventListener("click", () => {
+    const q = (v) => {
+      let s = String(v ?? "");
+      if (/^[=+@\t\r]/.test(s)) s = "'" + s;  // keep spreadsheets from evaluating cells as formulas
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [m.fields.join(","), ...exported().map((o) => m.fields.map((f) => q(o[f])).join(","))];
+    download(`pq-assessment-${stamp}-${current.length}-items.csv`, "text/csv", "﻿" + lines.join("\r\n"));
+  });
+
+  buildFacets(); buildViews(); renderAccounts(); renderErrors(); render();
+})();
+</script>
+</body>
+</html>
